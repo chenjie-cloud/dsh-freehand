@@ -26,6 +26,6 @@
     }
   },
   "scripts": {
-    "test": "node test/context-adoption.test.mjs && node test/plugin-wiring.test.mjs && node test/i18n.test.mjs"
+    "test": "node test/context-adoption.test.mjs && node test/plugin-wiring.test.mjs && node test/i18n.test.mjs && node test/example-trajectory.test.mjs"
   }
 }

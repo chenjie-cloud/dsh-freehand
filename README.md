@@ -63,6 +63,7 @@ npm test
 - `test/context-adoption.test.mjs`：用真实 `dsh-session` 验证“编辑文档 → 一条 replace 事件 → 下一次 `deriveMessages()` 恰好是编辑后的内容”，含二次编辑、空编辑、超限。
 - `test/plugin-wiring.test.mjs`：用假 Cordis context 验证工具限制参数、`{{freehand_context}}` 与 `$DSH_FREEHAND_CONTEXT` 按 agent 解析、bash 结果携带 meter、pre-step 采纳、事件刷新不覆盖未采纳编辑。
 - `test/i18n.test.mjs`：验证英文默认与回退、BCP 47 归一化、8 种语言词表键与占位符一致、文档/meter/笔记随 `language` 本地化、`[freehand meter]` 前缀不变，以及 `locale/*.json` 与 `package.json` 的发布声明。
+- `test/example-trajectory.test.mjs`：解析 `examples/freehand-session/trajectory.jsonl`，用真实 `dsh-session` 重放，验证工具集、采纳范围（`sourceEventSeqs` 与表面节点一致）、采纳文档与 meter/`context.md` 对得上，并跑一遍 `inspect-session.mjs --check`。
 
 ### 2. 真实会话（GUI）
 
@@ -85,9 +86,24 @@ node scripts/inspect-session.mjs --cwd . --check
 ```
 
 `--check` 在预设不是 `freehand`、提示词不是 FreeHand、工具集不是仅 `bash` 时退出码为 1。
+`--session` 也可以直接指向 `examples/freehand-session/trajectory.jsonl`——仓库里带了一份两轮的示例轨迹，
+用来在没跑过真实会话时对照日志长相（见下方“示例轨迹”）。
 报告里 `replaces` 是 context 采纳次数，`context` 指向镜像文件；会话日志是逐事件追加的 zstd 多帧文件，脚本会逐帧解码。
 
 > 也可以用 DSH 自带的 Session inspector 面板（已安装 `experimental-inspector`）查看原始事件。
+
+### 4. 示例轨迹
+
+`examples/freehand-session/` 是一份裁剪过的会话轨迹：`trajectory.jsonl`（日志本体，每行一个事件）
+与 `context.md`（采纳后镜像出来的文档）。它展示预设选择、只有 `bash` 的工具集、FreeHand 提示词、
+带 meter 的工具结果，以及一次 `surfaceOp.replace` 采纳——`sourceEventSeqs` 列出被遮住的 8 个节点，
+正文是模型改写后的两行文档。
+
+```bash
+node scripts/inspect-session.mjs --session examples/freehand-session/trajectory.jsonl --check
+```
+
+逐事件的说明见 `examples/freehand-session/README.md`。
 
 ## 与 FreeHand 的差异
 
@@ -109,6 +125,7 @@ node scripts/inspect-session.mjs --cwd . --check
 | `locale/*.json` | Plugin Manager 展示文案：`en`、`zh`、`ja`、`es`、`fr`、`de`、`ru`、`pt` |
 | `icon.svg` | 插件图标 |
 | `test/` | 验证脚本（`npm test`） |
+| `examples/freehand-session/` | 示例轨迹（`trajectory.jsonl` + 采纳后的 `context.md` + 逐事件说明） |
 | `LICENSE`, `THIRD_PARTY_NOTICES.md` | MIT 许可与上游 FreeHand 归属声明 |
 
 ## 配置（`freehand-context` 行）

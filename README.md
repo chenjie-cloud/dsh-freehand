@@ -26,6 +26,42 @@ headless/ACP 之类的 profile 没有预设选择，不会被这个 bundle 改�
 - **meter**：每次写文件时在末尾附一行 `[freehand meter] turn … · context … · elapsed …`。
 - **图片**：在 context 文件里写一行 `@@image <path>`，下一次请求会把该图片作为 image block 附上。
 
+## 测试
+
+### 1. 自动化测试（不需要模型）
+
+```bash
+npm test
+```
+
+- `test/context-adoption.test.mjs`：用真实 `dsh-session` 验证“编辑文档 → 一条 replace 事件 → 下一次 `deriveMessages()` 恰好是编辑后的内容”，含二次编辑、空编辑、超限。
+- `test/plugin-wiring.test.mjs`：用假 Cordis context 验证工具限制参数、`$DSH_FREEHAND_CONTEXT` 按 agent 解析、pre-step 采纳、事件刷新不覆盖未采纳编辑。
+
+### 2. 真实会话（GUI）
+
+1. 在 Web UI **新建会话**，agent 预设选择 **FreeHand**。
+2. 发一条会触发 context 编辑的指令，例如：
+
+   > 先运行 `echo $DSH_FREEHAND_CONTEXT` 并 `cat` 它；然后把该文件改写成只保留两行：任务和下一步；最后创建一个 `proof.txt`，内容写 `done`。
+
+3. 观察三点：
+   - 工具卡片里只有 `bash`（没有 read/write/edit 等）；
+   - 工作区出现 `.freehand/<session-id>/context.md`；
+   - 模型改完文件后，下一次请求使用的是编辑后的文档（会话里会出现一条“被采纳的 context”用户消息，历史被它替换）。
+
+### 3. 检查会话日志
+
+```bash
+node scripts/inspect-session.mjs --cwd .        # 人类可读报告
+node scripts/inspect-session.mjs --cwd . --json # 机器可读
+node scripts/inspect-session.mjs --cwd . --check
+```
+
+`--check` 在预设不是 `freehand`、提示词不是 FreeHand、工具集不是仅 `bash` 时退出码为 1。
+报告里 `replaces` 是 context 采纳次数，`context` 指向镜像文件；会话日志是逐事件追加的 zstd 多帧文件，脚本会逐帧解码。
+
+> 也可以用 DSH 自带的 Session inspector 面板（已安装 `experimental-inspector`）查看原始事件。
+
 ## 与 FreeHand 的差异
 
 - FreeHand 的 transcript 是 provider 原生 items 的 JSON；这里用可读的 Markdown 文档，

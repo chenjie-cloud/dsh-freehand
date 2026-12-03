@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Arnés FreeHand",
+    "description": "Agrega un ajuste preestablecido de agente FreeHand para sesiones nuevas: el modelo recibe una sola herramienta bash y una indicación breve, y su conversación se refleja en un archivo de contexto editable ($DSH_FREEHAND_CONTEXT). Editar ese archivo reemplaza la superficie de conversación de la solicitud en el siguiente paso, de modo que el modelo administra su propio contexto. Los demás ajustes preestablecidos conservan sus herramientas e indicaciones."
+  }
+}

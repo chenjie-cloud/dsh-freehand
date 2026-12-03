@@ -48,3 +48,7 @@
                 - bash
               transcriptDir: .freehand
               meter: true
+              # English is the default and the fallback. Set zh, ja, es, fr, de,
+              # ru or pt (a BCP 47 tag such as zh-CN also works) to localize the
+              # context document, meter line and variable description.
+              language: en

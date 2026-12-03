@@ -6,11 +6,13 @@
   "description": "FreeHand harness for DSH: one bash tool and a context file the model edits itself.",
   "exports": {
     ".": "./index.js",
+    "./i18n": "./i18n.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "index.js",
+    "i18n.js",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -24,6 +26,6 @@
     }
   },
   "scripts": {
-    "test": "node test/context-adoption.test.mjs && node test/plugin-wiring.test.mjs"
+    "test": "node test/context-adoption.test.mjs && node test/plugin-wiring.test.mjs && node test/i18n.test.mjs"
   }
 }

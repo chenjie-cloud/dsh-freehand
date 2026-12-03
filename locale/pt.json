@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Harness FreeHand",
+    "description": "Adiciona uma predefinição de agente FreeHand às novas sessões: o modelo recebe uma única ferramenta bash e um breve comando, e sua conversa é espelhada em um arquivo de contexto editável ($DSH_FREEHAND_CONTEXT). Editar esse arquivo substitui a superfície de conversa da solicitação na etapa seguinte, para que o modelo gerencie o próprio contexto. As demais predefinições mantêm suas ferramentas e comandos."
+  }
+}

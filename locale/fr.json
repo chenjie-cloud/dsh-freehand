@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Harness FreeHand",
+    "description": "Ajoute un préréglage d’agent FreeHand aux nouvelles sessions : le modèle reçoit un unique outil bash et une courte consigne, et sa conversation est recopiée dans un fichier de contexte modifiable ($DSH_FREEHAND_CONTEXT). Modifier ce fichier remplace la surface de conversation de la requête à l’étape suivante, de sorte que le modèle gère lui-même son contexte. Les autres préréglages conservent leurs outils et leurs consignes."
+  }
+}

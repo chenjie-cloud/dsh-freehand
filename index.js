@@ -23,15 +23,23 @@
  * The sibling agent preset (`preset-freehand` in `cordis.patch.yml`) mounts
  * this row with only `bash` exposed and the FreeHand system prompt.
  *
+ * The row's `language` config localizes the text it writes (document headers,
+ * meter line, adoption notes) and the managed variable description; English is
+ * the default and fallback. See `i18n.js`.
+ *
  * @module @local/dsh-freehand
  */
 
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { createTranslator, DEFAULT_LANGUAGE, LANGUAGES, normalizeLanguage } from './i18n.js'
 
 /** Cordis plugin name used in loader diagnostics. */
 export const name = 'freehand-context'
+
+/** Translator used by exported helpers and rows that configure no language. */
+const defaultTranslator = createTranslator()
 
 /** Host services this row consumes. */
 export const inject = ['tools', 'shellEnv', 'workingDirectory']
@@ -48,6 +56,8 @@ const DEFAULTS = {
   maxContextBytes: 2 * 1024 * 1024,
   /** Maximum images attached from `@@image` directives in one adopted edit. */
   maxImages: 8,
+  /** Language of model-facing text; English is the default. */
+  language: DEFAULT_LANGUAGE,
 }
 
 /** Marker that starts the framework-owned meter line. */
@@ -58,11 +68,16 @@ const IMAGE_DIRECTIVE = /^\s*@@image\s+(.+?)\s*$/
 
 /** Resolve and validate the row's Config object. */
 function resolveConfig(config) {
-  if (config === undefined || config === null) return { ...DEFAULTS }
+  if (config === undefined || config === null) config = {}
   if (typeof config !== 'object' || Array.isArray(config)) throw new TypeError('freehand-context config must be an object')
   const unknown = Object.keys(config).filter(key => !Object.hasOwn(DEFAULTS, key))
   if (unknown.length > 0) throw new TypeError(`freehand-context config has unknown keys: ${unknown.join(', ')}`)
   const resolved = { ...DEFAULTS, ...config }
+  const language = normalizeLanguage(resolved.language)
+  if (language === undefined) {
+    throw new TypeError(`freehand-context language must be one of: ${LANGUAGES.join(', ')}`)
+  }
+  resolved.language = language
   if (!Array.isArray(resolved.allowTools) || resolved.allowTools.some(item => typeof item !== 'string' || item.length === 0)) {
     throw new TypeError('freehand-context allowTools must be an array of tool names')
   }
@@ -76,6 +91,9 @@ function resolveConfig(config) {
   if (!Number.isSafeInteger(resolved.maxImages) || resolved.maxImages < 0) {
     throw new TypeError('freehand-context maxImages must be a non-negative safe integer')
   }
+  // Config diagnostics stay English; every string that reaches a reader or the
+  // model goes through this translator.
+  resolved.translate = createTranslator(language)
   return resolved
 }
 
@@ -84,17 +102,17 @@ function formatTokens(value) {
   return typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('en-US') : undefined
 }
 
-/** Format an elapsed millisecond span as a compact human string. */
-function formatDuration(milliseconds) {
+/** Format an elapsed millisecond span as a compact, localized string. */
+function formatDuration(milliseconds, t) {
   const seconds = Math.max(0, Math.round(milliseconds / 1000))
   const days = Math.floor(seconds / 86400)
   const hours = Math.floor((seconds % 86400) / 3600)
   const minutes = Math.floor((seconds % 3600) / 60)
   const rest = seconds % 60
-  if (days > 0) return `${days}d ${hours}h`
-  if (hours > 0) return `${hours}h ${minutes}m`
-  if (minutes > 0) return `${minutes}m ${rest}s`
-  return `${rest}s`
+  if (days > 0) return t('duration.days', { days, hours })
+  if (hours > 0) return t('duration.hours', { hours, minutes })
+  if (minutes > 0) return t('duration.minutes', { minutes, rest })
+  return t('duration.seconds', { rest })
 }
 
 /** Keep a session id safe to use as one directory name. */
@@ -113,13 +131,13 @@ function textBlocks(content) {
 }
 
 /** Render any non-text block as a short marker so a transcript never hides it. */
-function blockMarker(block) {
+function blockMarker(block, t) {
   if (block === null || typeof block !== 'object') return undefined
   switch (block.type) {
     case 'image':
-      return `[image ${block.attachment?.name ?? block.attachment?.attachmentId ?? 'attached'}]`
+      return t('doc.image', { name: block.attachment?.name ?? block.attachment?.attachmentId ?? t('doc.attached') })
     case 'file':
-      return `[file ${block.attachment?.name ?? 'attached'}]`
+      return t('doc.file', { name: block.attachment?.name ?? t('doc.attached') })
     default:
       return undefined
   }
@@ -130,8 +148,12 @@ function blockMarker(block) {
  * document. System and developer messages are excluded by the caller: the
  * system prompt is owned by the preset and tool-change notices cannot be
  * reproduced in a text document.
+ *
+ * @param {object} message - the session event's message.
+ * @param {(key: string, values?: Record<string, unknown>) => string} [t] -
+ *   translator; defaults to English.
  */
-export function renderMessage(message) {
+export function renderMessage(message, t = defaultTranslator) {
   const blocks = Array.isArray(message.content) ? message.content : []
   if (message.role === 'assistant') {
     const parts = []
@@ -139,20 +161,21 @@ export function renderMessage(message) {
     if (text.length > 0) parts.push(text)
     for (const block of blocks) {
       if (block === null || typeof block !== 'object' || block.type !== 'tool-call') continue
-      parts.push(`[tool call ${block.name}] ${block.arguments ?? ''}`.trimEnd())
+      parts.push(`${t('doc.toolCall', { name: block.name })} ${block.arguments ?? ''}`.trimEnd())
     }
-    return parts.length === 0 ? '' : `## assistant\n${parts.join('\n')}`
+    return parts.length === 0 ? '' : `${t('doc.assistant')}\n${parts.join('\n')}`
   }
   if (message.role === 'tool') {
     const text = textBlocks(blocks)
-    const markers = blocks.map(blockMarker).filter(marker => marker !== undefined)
+    const markers = blocks.map(block => blockMarker(block, t)).filter(marker => marker !== undefined)
     const body = [text, ...markers].filter(part => part.length > 0).join('\n')
-    return `## tool result${message.isError === true ? ' (error)' : ''}\n${body.length > 0 ? body : '(empty)'}`
+    const header = message.isError === true ? t('doc.toolResultError') : t('doc.toolResult')
+    return `${header}\n${body.length > 0 ? body : t('doc.empty')}`
   }
   const text = textBlocks(blocks)
-  const markers = blocks.map(blockMarker).filter(marker => marker !== undefined)
+  const markers = blocks.map(block => blockMarker(block, t)).filter(marker => marker !== undefined)
   const body = [text, ...markers].filter(part => part.length > 0).join('\n')
-  return `## user\n${body}`
+  return `${t('doc.user')}\n${body}`
 }
 
 /**
@@ -199,6 +222,7 @@ function surfaceEntries(session) {
  * re-wrapping it in a `## user` header would nest on every edit.
  */
 export function renderDocument(state) {
+  const t = state.translate ?? defaultTranslator
   const entries = surfaceEntries(state.session)
   const sections = []
   for (let index = 0; index < entries.length; index += 1) {
@@ -210,7 +234,7 @@ export function renderDocument(state) {
       if (body.length > 0) sections.push(body)
       continue
     }
-    const rendered = renderMessage(entry.message)
+    const rendered = renderMessage(entry.message, t)
     if (rendered.length > 0) sections.push(rendered)
   }
   const document = sections.join('\n\n')
@@ -249,16 +273,18 @@ function sniffImageType(bytes) {
  *
  * @param {object} session - the DSH Session to rewrite.
  * @param {string} raw - the document as the model wrote it.
- * @param {object} [options] - `maxContextBytes`, and an optional
+ * @param {object} [options] - `maxContextBytes`, a `translate` function for
+ *   the returned note, and an optional
  *   `extractImages(text) -> { text, blocks, directives }` hook.
  * @returns {Promise<{ adopted: boolean, seq?: number, directives?: string[], note?: string }>}
  */
 export async function adoptDocument(session, raw, options = {}) {
+  const t = options.translate ?? defaultTranslator
   const maxContextBytes = options.maxContextBytes ?? DEFAULTS.maxContextBytes
   const text = stripMeter(String(raw))
-  if (text.trim().length === 0) return { adopted: false, note: 'empty edit ignored' }
+  if (text.trim().length === 0) return { adopted: false, note: t('note.emptyEdit') }
   if (Buffer.byteLength(text, 'utf8') > maxContextBytes) {
-    return { adopted: false, note: `edit ignored (over ${maxContextBytes} bytes)` }
+    return { adopted: false, note: t('note.overLimit', { bytes: maxContextBytes }) }
   }
   const range = replaceableRange(session)
   if (range.length === 0) return { adopted: false }
@@ -266,7 +292,7 @@ export async function adoptDocument(session, raw, options = {}) {
     ? { text, blocks: [], directives: [] }
     : await options.extractImages(text)
   if (extracted.text.trim().length === 0 && extracted.blocks.length === 0) {
-    return { adopted: false, note: 'empty edit ignored' }
+    return { adopted: false, note: t('note.emptyEdit') }
   }
   const content = []
   if (extracted.text.trim().length > 0) content.push({ type: 'text', text: extracted.text })
@@ -286,6 +312,7 @@ export async function adoptDocument(session, raw, options = {}) {
  */
 export function apply(ctx, config) {
   const settings = resolveConfig(config)
+  const t = settings.translate
   const logger = ctx.logger
   /** Agent -> per-session state. */
   const states = new WeakMap()
@@ -313,18 +340,20 @@ export function apply(ctx, config) {
   /** Build the meter line for the current turn. */
   function meterLine(state) {
     const session = state.session
-    const parts = [`turn ${state.turn}`, `step ${state.step}`]
+    const parts = [t('meter.turn', { turn: state.turn }), t('meter.step', { step: state.step })]
     try {
       const pressure = ctx.get('tokenMeter')?.contextPressure(session)
       const used = formatTokens(pressure?.pressureTokens)
       const window = formatTokens(pressure?.contextWindow)
-      if (used !== undefined) parts.push(window === undefined ? `context ~${used} tokens` : `context ~${used} / ${window} tokens`)
+      if (used !== undefined) {
+        parts.push(window === undefined ? t('meter.context', { used }) : t('meter.contextWindow', { used, window }))
+      }
     } catch {
       // Token metering is optional; the meter degrades to turn and elapsed time.
     }
     const createdAt = session.header?.createdAt
     if (typeof createdAt === 'number' && Number.isFinite(createdAt)) {
-      parts.push(`elapsed ${formatDuration(Date.now() - createdAt)}`)
+      parts.push(t('meter.elapsed', { duration: formatDuration(Date.now() - createdAt, t) }))
     }
     if (state.note.length > 0) {
       parts.push(state.note)
@@ -356,6 +385,7 @@ export function apply(ctx, config) {
       step: 0,
       note: '',
       meterEnabled: settings.meter,
+      translate: t,
       meterLine: () => meterLine(state),
     }
     states.set(agent, state)
@@ -459,13 +489,16 @@ export function apply(ctx, config) {
       try {
         const bytes = await readFile(path)
         const mediaType = sniffImageType(bytes)
-        if (mediaType === undefined) throw new Error('not a PNG, JPEG, WebP or GIF file')
+        if (mediaType === undefined) throw new Error(t('doc.notImage'))
         const attachment = await attachments.saveImage({ data: new Uint8Array(bytes), mediaType, name: basename(path) })
         blocks.push({ type: 'image', attachment })
         directives.push(`@@image ${raw}`)
         attached += 1
       } catch (error) {
-        kept.push(`[image not attached: ${raw} (${error instanceof Error ? error.message : String(error)})]`)
+        kept.push(t('doc.imageNotAttached', {
+          path: raw,
+          reason: error instanceof Error ? error.message : String(error),
+        }))
       }
     }
     return { text: kept.join('\n').replace(/\n+$/u, ''), blocks, directives }
@@ -475,6 +508,7 @@ export function apply(ctx, config) {
   async function adopt(state, raw) {
     const result = await adoptDocument(state.session, raw, {
       maxContextBytes: settings.maxContextBytes,
+      translate: t,
       extractImages: text => extractImages(state, text),
     })
     if (result.adopted) {
@@ -518,7 +552,7 @@ export function apply(ctx, config) {
           // A malformed edit must not wedge the mirror: keep the session's
           // previous context and replace the file with its canonical form.
           warn(`edit not adopted: ${error instanceof Error ? error.message : String(error)}`)
-          state.note = 'edit rejected'
+          state.note = t('note.rejected')
         }
         await writeDocument(state, true)
       } else {
@@ -537,7 +571,7 @@ export function apply(ctx, config) {
     name: 'freehand-context',
     variables: {
       DSH_FREEHAND_CONTEXT: {
-        description: "Absolute path of this session's editable FreeHand context file.",
+        description: t('env.description'),
       },
     },
     resolve: (execution) => {

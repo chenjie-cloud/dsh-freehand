@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "FreeHand-Harness",
+    "description": "Fügt neuen Sitzungen eine FreeHand-Agent-Voreinstellung hinzu: Das Modell erhält ein einziges bash-Werkzeug und eine kurze Anweisung, und seine Unterhaltung wird in eine bearbeitbare Kontextdatei ($DSH_FREEHAND_CONTEXT) gespiegelt. Das Bearbeiten dieser Datei ersetzt im nächsten Schritt die Unterhaltungsoberfläche der Anfrage, sodass das Modell seinen Kontext selbst verwaltet. Andere Voreinstellungen behalten ihre Werkzeuge und Anweisungen."
+  }
+}

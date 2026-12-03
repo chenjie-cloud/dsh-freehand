@@ -23,8 +23,28 @@ headless/ACP 之类的 profile 没有预设选择，不会被这个 bundle 改�
   模型用 bash 编辑该文件后，下一次模型请求前，插件会用一个
   `user/message` + `surfaceOp.replace` 把整段对话表面替换成编辑后的文档——
   也就是“你改的版本就是下一次发出去的上下文”。
-- **meter**：每次写文件时在末尾附一行 `[freehand meter] turn … · context … · elapsed …`。
+- **meter**：每次写文件时在末尾附一行 `[freehand meter] turn … · context … · elapsed …`
+  （标签随 `language` 本地化，`[freehand meter]` 前缀不变）。
 - **图片**：在 context 文件里写一行 `@@image <path>`，下一次请求会把该图片作为 image block 附上。
+
+## 多语言（i18n）
+
+插件文案和运行期文本都支持多语言，**英文是默认语言，也是所有缺失条目的回退**：
+
+- **展示文案**：`locale/*.json` 覆盖 DSH 内置的 8 种语言（`en`、`zh`、`ja`、`es`、
+  `fr`、`de`、`ru`、`pt`），`en.json` 是发现入口。某个语言缺文件或字段时按字段回退
+  （标题 → `package.json` 的 `name`，描述 → `package.json` 的 `description`）。
+- **运行期文本**：由 `language` 配置决定，默认 `en`；接受 `zh-CN`、`pt_BR` 这类
+  BCP 47 标签（只取主语言），不支持的语言在加载时直接报配置错误，不会静默混用。
+  `i18n.js` 为每种语言提供完整词表，覆盖 context 文档的标题与标记、meter 行、
+  采纳笔记、图片错误信息，以及 `$DSH_FREEHAND_CONTEXT` 的描述。
+- **刻意保持英文的部分**（这些是可解析的协议或诊断，不是文案）：
+  `[freehand meter]` 前缀、`@@image` 指令、配置校验错误、日志前缀；
+  系统提示词由 `cordis.patch.yml` 的 persona 拥有，同样保持英文。
+
+```yaml
+language: zh   # 省略时为 en；影响 context 文档、meter 与变量描述
+```
 
 ## 测试
 
@@ -36,6 +56,7 @@ npm test
 
 - `test/context-adoption.test.mjs`：用真实 `dsh-session` 验证“编辑文档 → 一条 replace 事件 → 下一次 `deriveMessages()` 恰好是编辑后的内容”，含二次编辑、空编辑、超限。
 - `test/plugin-wiring.test.mjs`：用假 Cordis context 验证工具限制参数、`$DSH_FREEHAND_CONTEXT` 按 agent 解析、pre-step 采纳、事件刷新不覆盖未采纳编辑。
+- `test/i18n.test.mjs`：验证英文默认与回退、BCP 47 归一化、8 种语言词表键与占位符一致、文档/meter/笔记随 `language` 本地化、`[freehand meter]` 前缀不变，以及 `locale/*.json` 与 `package.json` 的发布声明。
 
 ### 2. 真实会话（GUI）
 
@@ -69,6 +90,8 @@ node scripts/inspect-session.mjs --cwd . --check
   与 compaction checkpoint 相同的机制）。
 - 空文件编辑会被忽略（无法把上下文清成 0 条消息）。
 - 没有成本（cost）数字；meter 里给 turn/step、context token 和已用时间。
+- 上游 FreeHand 只有英文 transcript；这里的文档标题与 meter 可按 `language` 本地化，
+  但默认仍是英文，以保持与上游一致的 section 结构。
 
 ## 文件
 
@@ -76,7 +99,8 @@ node scripts/inspect-session.mjs --cwd . --check
 |---|---|
 | `cordis.patch.yml` | 插入 `preset-freehand` 预设（persona + tool-bash + 本插件） |
 | `index.js` | context 镜像、采纳编辑、工具限制、`$DSH_FREEHAND_CONTEXT` |
-| `locale/en.json`, `locale/zh.json` | Plugin Manager 展示文案 |
+| `i18n.js` | 运行期词表、BCP 47 归一化、`createTranslator`（英文默认 + 回退） |
+| `locale/*.json` | Plugin Manager 展示文案：`en`、`zh`、`ja`、`es`、`fr`、`de`、`ru`、`pt` |
 | `icon.svg` | 插件图标 |
 | `test/` | 验证脚本（`npm test`） |
 | `LICENSE`, `THIRD_PARTY_NOTICES.md` | MIT 许可与上游 FreeHand 归属声明 |
@@ -89,7 +113,8 @@ node scripts/inspect-session.mjs --cwd . --check
   config:
     allowTools: [bash]        # 只保留这些继承工具；[] 表示不做限制
     transcriptDir: .freehand  # 会话工作目录下的镜像目录
-    meter: true
+    meter: true               # 在文档末尾追加 meter 行
+    language: en              # 运行期文本语言；默认 en
 ```
 
 `maxContextBytes`（默认 2 MiB）和 `maxImages`（默认 8）也可配置。

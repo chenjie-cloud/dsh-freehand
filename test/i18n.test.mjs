@@ -170,6 +170,8 @@ const fakeCtx = {
     },
   },
   workingDirectory: { get: () => workspace },
+  agents: { currentInitiator: () => undefined },
+  systemPrompt: { variable() { return () => {} } },
 }
 const agentScope = { tools: { restrict() { return () => {} } } }
 const zhSession = Session.create('i18n-apply-session', [], undefined)

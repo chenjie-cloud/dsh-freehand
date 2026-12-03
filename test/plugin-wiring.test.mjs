@@ -22,8 +22,10 @@ import { apply } from '../index.js'
 const workspace = await mkdtemp(join(tmpdir(), 'freehand-wiring-'))
 const restrictions = []
 const contributors = []
+const variables = new Map()
 const handlers = new Map()
 const effects = []
+let currentAgent = undefined
 
 const fakeCtx = {
   logger: { warn() {} },
@@ -53,6 +55,13 @@ const fakeCtx = {
     },
   },
   workingDirectory: { get: () => workspace },
+  agents: { currentInitiator: () => currentAgent },
+  systemPrompt: {
+    variable(name, provider) {
+      variables.set(name, provider)
+      return () => variables.delete(name)
+    },
+  },
 }
 
 const services = {}
@@ -89,6 +98,7 @@ session.append('user/message', message('user', [{ type: 'text', text: 'Add word_
 const agent = { id: 'wiring-session', session, ctx: agentScope }
 
 apply(fakeCtx, { allowTools: ['bash'], meter: true })
+currentAgent = agent
 
 // ── tool restriction ────────────────────────────────────────────────────────
 handlers.get('agent/created')({ agent })
@@ -100,6 +110,10 @@ const env = contributors[0].resolve({ agent })
 const contextPath = env.DSH_FREEHAND_CONTEXT
 assert.equal(typeof contextPath, 'string')
 assert.equal(contextPath.startsWith(workspace), true)
+assert.equal(variables.get('freehand_context')(), contextPath)
+currentAgent = undefined
+assert.equal(variables.get('freehand_context')(), '$DSH_FREEHAND_CONTEXT')
+currentAgent = agent
 assert.deepEqual(contributors[0].resolve({}), {})
 assert.deepEqual(contributors[0].resolve({ agent: {} }), {})
 
@@ -145,6 +159,23 @@ const adoptedDoc = session.deriveMessages()
 assert.equal(adoptedDoc.length, 2)
 assert.equal(adoptedDoc[1].role, 'user')
 assert.equal(adoptedDoc[1].content[0].text, edited)
+
+// ── every bash result carries the meter ─────────────────────────────────────
+const postExecute = handlers.get('tools/post-execute')
+const decision = await postExecute(
+  { agent, name: 'bash' },
+  { isError: false, content: [{ type: 'text', text: 'done' }] },
+  async () => ({ kind: 'accept' }),
+)
+assert.equal(decision.kind, 'accept')
+assert.match(decision.content.at(-1).text, /\[freehand meter\] turn 2/u)
+assert.equal(decision.content.at(-1).type, 'text')
+const skipped = await postExecute(
+  { agent, name: 'read' },
+  { isError: false, content: [{ type: 'text', text: 'done' }] },
+  async () => ({ kind: 'accept' }),
+)
+assert.equal(skipped.content, undefined)
 
 const final = await readFile(contextPath, 'utf8')
 assert.equal(final.startsWith(`${edited}\n`), true)

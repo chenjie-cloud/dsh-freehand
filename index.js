@@ -42,7 +42,7 @@ export const name = 'freehand-context'
 const defaultTranslator = createTranslator()
 
 /** Host services this row consumes. */
-export const inject = ['tools', 'shellEnv', 'workingDirectory']
+export const inject = ['tools', 'shellEnv', 'workingDirectory', 'systemPrompt', 'agents']
 
 /** Defaults for the row's Config object. */
 const DEFAULTS = {
@@ -566,7 +566,31 @@ export function apply(ctx, config) {
     }
   }
 
-  // The context path reaches model shells as a trusted managed variable.
+  // The preset prompt names the file through this variable. It resolves per
+  // assembly, so the rendered prompt carries the real absolute path while the
+  // session stays stable (and the request prefix cache survives).
+  ctx.effect(() => ctx.systemPrompt.variable('freehand_context', () => {
+    const agent = ctx.agents.currentInitiator()
+    if (agent === undefined || !tracked.has(agent)) return '$DSH_FREEHAND_CONTEXT'
+    return stateFor(agent).file
+  }), 'freehand-context.variable()')
+
+  // FreeHand's meter, placed where the model can actually use it: appended to
+  // every bash result. The tool result is the cache-friendly tail (the stable
+  // prefix is untouched), and the model reads the usage right before deciding
+  // its next action instead of having to cat the context file.
+  ctx.on('tools/post-execute', async (exec, result, next) => {
+    const decision = await next()
+    if (!settings.meter || decision.kind !== 'accept' || Object.hasOwn(decision, 'value')) return decision
+    const agent = exec.agent
+    if (agent === undefined || !tracked.has(agent) || exec.name !== 'bash') return decision
+    const state = states.get(agent)
+    if (state === undefined) return decision
+    const content = [...(decision.content ?? result.content), { type: 'text', text: `\n${meterLine(state)}` }]
+    return { ...decision, content }
+  })
+
+  // The context path also reaches model shells as a trusted managed variable.
   ctx.effect(() => ctx.shellEnv.register({
     name: 'freehand-context',
     variables: {

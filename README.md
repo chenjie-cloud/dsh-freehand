@@ -19,12 +19,15 @@ headless/ACP 之类的 profile 没有预设选择，不会被这个 bundle 改�
 - **FreeHand 提示词**：`persona` 以 `complete: true` 接管 system prompt，约 200 词，
   不注入运行时上下文。
 - **可编辑 context**：会话中可见的消息会镜像到
-  `$DSH_FREEHAND_CONTEXT`（`<cwd>/.freehand/<session>/context.md`）。
-  模型用 bash 编辑该文件后，下一次模型请求前，插件会用一个
-  `user/message` + `surfaceOp.replace` 把整段对话表面替换成编辑后的文档——
-  也就是“你改的版本就是下一次发出去的上下文”。
-- **meter**：每次写文件时在末尾附一行 `[freehand meter] turn … · context … · elapsed …`
-  （标签随 `language` 本地化，`[freehand meter]` 前缀不变）。
+  `<cwd>/.freehand/<session>/context.md`。提示词里的 `{{freehand_context}}`
+  **在每次渲染时解析成该会话的真实绝对路径**（同时保留
+  `$DSH_FREEHAND_CONTEXT` 给 bash 用）。模型用 bash 编辑该文件后，下一次模型
+  请求前，插件会用一个 `user/message` + `surfaceOp.replace` 把整段对话表面替换成
+  编辑后的文档——也就是“你改的版本就是下一次发出去的上下文”。
+- **meter**：每个 **bash 结果末尾**追加一行 `[freehand meter] turn … · context … · elapsed …`，
+  context 文件末尾也会写一份（标签随 `language` 本地化，`[freehand meter]` 前缀不变）。
+  提示词里不会塞动态用量：那会让每个请求的 system 前缀都变，破坏 prefix cache；
+  放在工具结果尾巴上，模型在决定下一步之前就能看到最新用量。
 - **图片**：在 context 文件里写一行 `@@image <path>`，下一次请求会把该图片作为 image block 附上。
 
 ## 多语言（i18n）
@@ -55,7 +58,7 @@ npm test
 ```
 
 - `test/context-adoption.test.mjs`：用真实 `dsh-session` 验证“编辑文档 → 一条 replace 事件 → 下一次 `deriveMessages()` 恰好是编辑后的内容”，含二次编辑、空编辑、超限。
-- `test/plugin-wiring.test.mjs`：用假 Cordis context 验证工具限制参数、`$DSH_FREEHAND_CONTEXT` 按 agent 解析、pre-step 采纳、事件刷新不覆盖未采纳编辑。
+- `test/plugin-wiring.test.mjs`：用假 Cordis context 验证工具限制参数、`{{freehand_context}}` 与 `$DSH_FREEHAND_CONTEXT` 按 agent 解析、bash 结果携带 meter、pre-step 采纳、事件刷新不覆盖未采纳编辑。
 - `test/i18n.test.mjs`：验证英文默认与回退、BCP 47 归一化、8 种语言词表键与占位符一致、文档/meter/笔记随 `language` 本地化、`[freehand meter]` 前缀不变，以及 `locale/*.json` 与 `package.json` 的发布声明。
 
 ### 2. 真实会话（GUI）
@@ -113,7 +116,7 @@ node scripts/inspect-session.mjs --cwd . --check
   config:
     allowTools: [bash]        # 只保留这些继承工具；[] 表示不做限制
     transcriptDir: .freehand  # 会话工作目录下的镜像目录
-    meter: true               # 在文档末尾追加 meter 行
+    meter: true               # 在文档和每个 bash 结果末尾追加 meter 行
     language: en              # 运行期文本语言；默认 en
 ```
 

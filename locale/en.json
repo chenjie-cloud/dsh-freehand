@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "FreeHand harness",
+    "description": "Adds a FreeHand agent preset for new sessions: the model gets one bash tool and a short prompt, and its conversation is mirrored into an editable context file ($DSH_FREEHAND_CONTEXT). Editing that file replaces the request's conversation surface on the next step, so the model curates its own context. Other presets keep their own tools and prompts."
+  }
+}

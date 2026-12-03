@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "FreeHand 精简框架",
+    "description": "为新会话新增 FreeHand agent 预设：模型只拿到一个 bash 工具和一段简短提示词，整个对话会镜像到可编辑的 context 文件（$DSH_FREEHAND_CONTEXT）。编辑该文件会在下一步替换请求中的会话上下文，让模型自己管理上下文。其它预设的工具和提示词不受影响。"
+  }
+}

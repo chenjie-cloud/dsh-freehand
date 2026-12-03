@@ -1,0 +1,29 @@
+{
+  "name": "@local/dsh-freehand",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "FreeHand harness for DSH: one bash tool and a context file the model edits itself.",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "test": "node test/context-adoption.test.mjs && node test/plugin-wiring.test.mjs"
+  }
+}

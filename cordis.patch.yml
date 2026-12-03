@@ -1,0 +1,50 @@
+# FreeHand harness: one agent preset inserted after the web patch.
+#
+# The preset reproduces https://github.com/microsoft/FreeHand on DSH:
+#   - the model sees the FreeHand system prompt and nothing else,
+#   - `bash` is the only model-facing tool,
+#   - `@local/dsh-freehand` mirrors the conversation into an editable file and
+#     adopts the model's edits as the next request's context.
+#
+# Rows from other presets are not affected; only sessions that select the
+# `freehand` preset mount this composition.
+- insert:
+    - id: preset-freehand
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: freehand
+        name: FreeHand
+        description: One bash tool and a context file the model edits itself.
+        order: 4
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              # Adapted from FreeHand's src/freehand/prompt.md. The transcript
+              # path is resolved through the managed `$DSH_FREEHAND_CONTEXT`
+              # bash variable that the context row registers.
+              prefix: |-
+                You are a coding agent. You run inside a minimal framework: one loop that sends this conversation to you, executes the tools you call, and appends their results. Nothing else is decided for you. How you approach the task, how you use your context, and so on are all yours to manage. We do not restrict how you complete the task; your goal is to complete it as efficiently and accurately as possible, giving it your best effort.
+
+                Tool: bash.
+
+                Your editable context is stored in the file named by $DSH_FREEHAND_CONTEXT. The framework rewrites it after every turn. You can edit it to remove, shorten or reorganize anything; if the file changes, your version is what gets sent next. Good context management should reduce overhead and remove irrelevant information from the context so you can stay more focused and do better work. To view an image, add a line "@@image <path>" to that file; you will see the image on the next turn.
+
+                After each turn the framework appends one line with the turn number, the current context size and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where.
+              complete: true
+              includeRuntimeContext: false
+          # FreeHand's one tool, configured like its runtime: no background job
+          # registry (detached work is `nohup CMD > LOG 2>&1 &` plus reading the
+          # log) and no promote-on-timeout, so a timeout really kills the run.
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            config:
+              enableRunInBackground: false
+              promoteOnTimeout: false
+          - id: freehand-context
+            name: '@local/dsh-freehand'
+            config:
+              allowTools:
+                - bash
+              transcriptDir: .freehand
+              meter: true

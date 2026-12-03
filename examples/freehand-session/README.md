@@ -1,45 +1,50 @@
-# 示例轨迹（trajectory）
+# Example trajectory
 
-一个两轮的 FreeHand 会话轨迹，展示插件在会话日志里留下的全部关键痕迹：
-预设、只有 `bash` 的工具集、FreeHand 系统提示词、带 meter 的工具结果，
-以及一次 **context 采纳**（模型改写文档 → 整段对话表面被一条 `user/message` 替换）。
+English | [中文](README.zh.md)
 
-| 文件 | 内容 |
+A two-turn FreeHand session trajectory showing every trace the plugin leaves in a session log: the
+preset, the bash-only tool set, the FreeHand system prompt, tool results carrying the meter, and one
+**context adoption** (the model rewrites the document → the whole conversation surface is replaced by
+a single `user/message`).
+
+| File | Contents |
 |---|---|
-| `trajectory.jsonl` | 会话日志（每行一个事件），格式与 `~/.dsh/sessions/<project>/<session>/session.v4.jsonl` 一致 |
-| `context.md` | 采纳后 `.freehand/<session>/context.md` 的那份文档（含 meter 行） |
+| `trajectory.jsonl` | The session log, one event per line, in the same format as `~/.dsh/sessions/<project>/<session>/session.v4.jsonl` |
+| `context.md` | The `.freehand/<session>/context.md` document after that adoption (including its meter line) |
 
-轨迹来自对本机真实 FreeHand 会话日志的裁剪与匿名化：工作目录换成 `/home/dev/notes-app`，
-id 与时间戳重排，provider 私有的 `replayState` 字段去掉，事件顺序与字段形状保持原样。
-第二轮里模型改写 context 的那一步是补写的，因为本地真实会话没有触发过采纳；
-它的事件形状取自 `index.js` 的 `adoptDocument()`。
+The trajectory is a trimmed and anonymized copy of a real FreeHand session log from this machine: the
+working directory became `/home/dev/notes-app`, ids and timestamps were rearranged, provider-private
+`replayState` fields were dropped, and the order and shape of the events were kept. The model's
+context rewrite in turn two is written by hand, because no local session ever triggered an adoption;
+its event shape comes from `adoptDocument()` in `index.js`.
 
-## 事件地图
+## Event map
 
-| seq | 事件 | 看点 |
+| seq | Event | What to look at |
 |---|---|---|
-| — | `session` | 首行是会话头，**不带 `seq`**；`agentPreset` 是创建时的默认值 `standard` |
-| 3 | `agent-preset/selected` | Web UI 选中的 `freehand`；此后 header 里的预设不再是权威 |
-| 6 | `system/message` | FreeHand 提示词，`{{freehand_context}}` 已解析成**该会话的真实绝对路径** |
-| 9 | `request/header` | `tools` 里只有 `bash` |
-| 13 | `tool/result` | 第二个 text block 是框架追加的 meter 行 |
-| 29 | `user/message` + `surfaceOp.replace` | 采纳：`sourceEventSeqs` 列出被遮住的 8 个节点，正文是模型写的那两行 |
+| — | `session` | The first line is the session header and carries **no `seq`**; its `agentPreset` is the creation-time default `standard` |
+| 3 | `agent-preset/selected` | The `freehand` preset chosen in the Web UI; the header's preset is not authoritative afterwards |
+| 6 | `system/message` | The FreeHand prompt with `{{freehand_context}}` already resolved to **that session's real absolute path** |
+| 9 | `request/header` | `tools` contains `bash` and nothing else |
+| 13 | `tool/result` | The second text block is the meter line the framework appends |
+| 29 | `user/message` + `surfaceOp.replace` | The adoption: `sourceEventSeqs` names the 8 shadowed nodes, and the body is the two lines the model wrote |
 
-`surfaceOp.replace` 与 `sourceEventSeqs` 的关系是这份文件最值得注意的一点：
-替换是**按位置**遮住当前表面（和 compaction checkpoint 同一个机制），
-被遮住的事件仍然留在日志里，所以 resume 与 replay 不会失真。
+The relationship between `surfaceOp.replace` and `sourceEventSeqs` is the most important part of this
+file: a replacement **shadows the current surface by position** (the same mechanism as a compaction
+checkpoint), and the shadowed events stay in the log, so resume and replay stay truthful.
 
-## 用法
+## Usage
 
 ```bash
-# 人类可读报告 + 断言（预设 / 提示词 / 工具集）
+# Human-readable report plus assertions (preset / prompt / tool set)
 node scripts/inspect-session.mjs --session examples/freehand-session/trajectory.jsonl --check
 
-# 机器可读
+# Machine-readable
 node scripts/inspect-session.mjs --session examples/freehand-session/trajectory.jsonl --json
 ```
 
-输出（`context` 那行指向的路径在示例里是虚构的，所以报 `missing`，这是预期的）：
+Output (the path on the `context` line is fictional in the example, so it reports `missing` — that is
+expected):
 
 ```
 session   session-7c3e0a52-1f4b-4d39-9c88-0b6d2e5a1f47
@@ -56,12 +61,13 @@ context   /home/dev/notes-app/.freehand/session-7c3e0a52-…/context.md (missing
 freehand check ok
 ```
 
-`test/example-trajectory.test.mjs` 会解析这份文件，并用真实的 `dsh-session` 重放，
-确认表面替换的范围、采纳文档和 meter 行都对得上；`npm test` 里包含它。
+`test/example-trajectory.test.mjs` parses this file and replays it through a real `dsh-session` to
+confirm the replacement range, the adopted document and the meter line; `npm test` runs it.
 
-## 与真实会话的差异
+## Differences from a real session
 
-- 日志文件里事件的 `seq` 从 0 开始，`dsh-session` 在内存里把首行的会话头算作 0，
-  所以重放时内存 seq 比文件 seq 大 1；测试按这个偏移对齐。
-- 时间戳统一压到 `2025-01-01T00:00:00Z` 起的几十秒内，meter 的 `elapsed` 据此计算。
-- 助手消息里的 `reasoning` 文本是为了可读性保留的短句，不是模型的原始思维链。
+- Event `seq` values in the log file start at 0, while `dsh-session` counts the header line as entry 0
+  in memory, so replayed in-memory seqs are the file's seqs plus one; the test aligns on that offset.
+- Timestamps are compressed into a few dozen seconds from `2025-01-01T00:00:00Z`, which is what the
+  meter's `elapsed` is computed from.
+- The assistant `reasoning` text is a short readable stand-in, not the model's original reasoning.

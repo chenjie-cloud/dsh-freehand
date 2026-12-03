@@ -1,151 +1,178 @@
 # FreeHand harness for DSH
 
-仓库：https://github.com/chenjie-cloud/dsh-freehand
+English | [中文](README.zh.md)
 
-把 [microsoft/FreeHand](https://github.com/microsoft/FreeHand) 的核心思想移植为一个 DSH bundle：
-**一个 bash 工具 + 一段很短的运行时描述 + 由模型自己编辑的 context**。
+Repository: https://github.com/chenjie-cloud/dsh-freehand
 
-安装后，在 **新建会话的 agent 预设选择器** 里选择 **FreeHand**；其它预设不受影响。
+The core ideas of [microsoft/FreeHand](https://github.com/microsoft/FreeHand) ported to a DSH bundle:
+**one bash tool + a very short runtime description + a context the model edits itself**.
 
-安装方式：克隆本仓库后，在 DSH 的 **Plugins → Add plugin** 里选择该目录；或直接
-`plugin_manager install_bundle` 指向仓库根目录（`package.json` 在根目录）。
-预设依赖 Web 侧挂载的 `agent-preset-registry`，因此只在 Web/Desktop profile 中出现；
-headless/ACP 之类的 profile 没有预设选择，不会被这个 bundle 改变。
+After installing, pick **FreeHand** in the **agent preset selector when creating a session**;
+other presets are untouched.
 
-## 它做了什么
+To install, clone this repository and select the directory in DSH under **Plugins → Add plugin**,
+or point `plugin_manager install_bundle` at the repository root (`package.json` lives there).
+The preset depends on the `agent-preset-registry` mounted by the Web side, so it only shows up in
+Web/Desktop profiles; headless/ACP profiles have no preset selector and are not changed by this bundle.
 
-- **只有 bash**：预设里只挂载 `bash`，插件再用 `ctx.tools.restrict()` 把 Host 级工具遮掉，
-  模型看到的工具列表只有一项。
-- **FreeHand 提示词**：`persona` 以 `complete: true` 接管 system prompt，约 200 词，
-  不注入运行时上下文。
-- **可编辑 context**：会话中可见的消息会镜像到
-  `<cwd>/.freehand/<session>/context.md`。提示词里的 `{{freehand_context}}`
-  **在每次渲染时解析成该会话的真实绝对路径**（同时保留
-  `$DSH_FREEHAND_CONTEXT` 给 bash 用）。模型用 bash 编辑该文件后，下一次模型
-  请求前，插件会用一个 `user/message` + `surfaceOp.replace` 把整段对话表面替换成
-  编辑后的文档——也就是“你改的版本就是下一次发出去的上下文”。
-- **meter**：每个 **bash 结果末尾**追加一行 `[freehand meter] turn … · context … · elapsed …`，
-  context 文件末尾也会写一份（标签随 `language` 本地化，`[freehand meter]` 前缀不变）。
-  提示词里不会塞动态用量：那会让每个请求的 system 前缀都变，破坏 prefix cache；
-  放在工具结果尾巴上，模型在决定下一步之前就能看到最新用量。
-- **第一轮就生效**：Web UI 会先按默认预设创建会话、再切到所选预设，`agent/created`
-  发生在前。插件在 `agent-preset/selected`（重新组合完成、第一轮之前）完成工具限制
-  和路径状态初始化，所以**第一轮** prompt 里就是真实路径，工具也只有 bash。
-- **图片**：在 context 文件里写一行 `@@image <path>`，下一次请求会把该图片作为 image block 附上。
+## What it does
 
-## 多语言（i18n）
+- **Bash only**: the preset mounts just `bash`, and the plugin hides host-level tools with
+  `ctx.tools.restrict()`, so the model sees exactly one tool.
+- **The FreeHand prompt**: `persona` takes over the system prompt with `complete: true` (about 200
+  words) and injects no runtime context.
+- **An editable context**: the messages visible in the session are mirrored to
+  `<cwd>/.freehand/<session>/context.md`. The `{{freehand_context}}` token in the prompt
+  **resolves to that session's real absolute path on every render** (the same path also reaches
+  bash as `$DSH_FREEHAND_CONTEXT`). When the model edits the file with bash, the plugin replaces
+  the whole conversation surface before the next model request with one
+  `user/message` + `surfaceOp.replace` carrying the edited document — that is, *your version is
+  what gets sent next*.
+- **A meter**: every **bash result ends with** a `[freehand meter] turn … · context … · elapsed …`
+  line, and the context file ends with one too (labels follow `language`; the `[freehand meter]`
+  prefix does not). Usage is deliberately kept out of the prompt: changing the system prefix on
+  every request would break the prefix cache. On the tail of a tool result, the model sees the
+  latest numbers before deciding what to do next.
+- **Works on turn one**: the Web UI creates a session with the default preset first and switches to
+  the selected one afterwards, so `agent/created` fires earlier. The plugin finishes tool
+  restriction and path setup on `agent-preset/selected` (recomposition done, before the first
+  turn), so **turn one** already gets the real path and bash as the only tool.
+- **Images**: write a line `@@image <path>` into the context file and the next request attaches that
+  image as an image block.
 
-插件文案和运行期文本都支持多语言，**英文是默认语言，也是所有缺失条目的回退**：
+## Internationalization (i18n)
 
-- **展示文案**：`locale/*.json` 覆盖 DSH 内置的 8 种语言（`en`、`zh`、`ja`、`es`、
-  `fr`、`de`、`ru`、`pt`），`en.json` 是发现入口。某个语言缺文件或字段时按字段回退
-  （标题 → `package.json` 的 `name`，描述 → `package.json` 的 `description`）。
-- **运行期文本**：由 `language` 配置决定，默认 `en`；接受 `zh-CN`、`pt_BR` 这类
-  BCP 47 标签（只取主语言），不支持的语言在加载时直接报配置错误，不会静默混用。
-  `i18n.js` 为每种语言提供完整词表，覆盖 context 文档的标题与标记、meter 行、
-  采纳笔记、图片错误信息，以及 `$DSH_FREEHAND_CONTEXT` 的描述。
-- **刻意保持英文的部分**（这些是可解析的协议或诊断，不是文案）：
-  `[freehand meter]` 前缀、`@@image` 指令、配置校验错误、日志前缀；
-  系统提示词由 `cordis.patch.yml` 的 persona 拥有，同样保持英文。
+Both the plugin metadata and the runtime text are localized; **English is the default language and
+the fallback for every missing entry**:
+
+- **Display text**: `locale/*.json` covers the 8 languages built into DSH (`en`, `zh`, `ja`, `es`,
+  `fr`, `de`, `ru`, `pt`); `en.json` is the discovery entry. A missing file or field falls back per
+  field (title → `package.json`'s `name`, description → `package.json`'s `description`).
+- **Runtime text**: chosen by the `language` config, `en` by default. BCP 47 tags such as `zh-CN`
+  or `pt_BR` are accepted (the primary language is used); unsupported languages fail at load time
+  with a config error instead of silently mixing. `i18n.js` ships a complete word list per
+  language, covering the context document headers and markers, the meter line, adoption notes,
+  image errors, and the `$DSH_FREEHAND_CONTEXT` description.
+- **Deliberately English** (parsable protocol or diagnostics rather than prose): the
+  `[freehand meter]` prefix, the `@@image` directive, config validation errors, log prefixes; the
+  system prompt belongs to the persona in `cordis.patch.yml` and stays English as well.
 
 ```yaml
-language: zh   # 省略时为 en；影响 context 文档、meter 与变量描述
+language: zh   # en when omitted; affects the context document, the meter and the variable description
 ```
 
-## 测试
+## Testing
 
-### 1. 自动化测试（不需要模型）
+### 1. Automated tests (no model needed)
 
 ```bash
 npm test
 ```
 
-- `test/context-adoption.test.mjs`：用真实 `dsh-session` 验证“编辑文档 → 一条 replace 事件 → 下一次 `deriveMessages()` 恰好是编辑后的内容”，含二次编辑、空编辑、超限。
-- `test/plugin-wiring.test.mjs`：用假 Cordis context 验证工具限制参数、`{{freehand_context}}` 与 `$DSH_FREEHAND_CONTEXT` 按 agent 解析、bash 结果携带 meter、pre-step 采纳、事件刷新不覆盖未采纳编辑。
-- `test/i18n.test.mjs`：验证英文默认与回退、BCP 47 归一化、8 种语言词表键与占位符一致、文档/meter/笔记随 `language` 本地化、`[freehand meter]` 前缀不变，以及 `locale/*.json` 与 `package.json` 的发布声明。
-- `test/example-trajectory.test.mjs`：解析 `examples/freehand-session/trajectory.jsonl`，用真实 `dsh-session` 重放，验证工具集、采纳范围（`sourceEventSeqs` 与表面节点一致）、采纳文档与 meter/`context.md` 对得上，并跑一遍 `inspect-session.mjs --check`。
+- `test/context-adoption.test.mjs`: uses the real `dsh-session` to verify that "edit the document →
+  one replace event → the next `deriveMessages()` is exactly the edited content", including a second
+  edit, an empty edit, and the size limit.
+- `test/plugin-wiring.test.mjs`: uses a fake Cordis context to verify the tool restriction
+  arguments, per-agent resolution of `{{freehand_context}}` and `$DSH_FREEHAND_CONTEXT`, the meter
+  on bash results, pre-step adoption, and that an event-driven refresh does not overwrite an
+  unadopted edit.
+- `test/i18n.test.mjs`: verifies the English default and fallback, BCP 47 normalization, identical
+  keys and placeholders across all 8 languages, localized document/meter/notes per `language`, the
+  unchanged `[freehand meter]` prefix, and the publishing declarations in `locale/*.json` and
+  `package.json`.
+- `test/example-trajectory.test.mjs`: parses `examples/freehand-session/trajectory.jsonl`, replays
+  it through the real `dsh-session`, checks the tool set, the adoption range (`sourceEventSeqs`
+  against the surface nodes) and that the adopted document matches the meter and `context.md`, then
+  runs `inspect-session.mjs --check`.
 
-### 2. 真实会话（GUI）
+### 2. A real session (GUI)
 
-1. 在 Web UI **新建会话**，agent 预设选择 **FreeHand**。
-2. 发一条会触发 context 编辑的指令，例如：
+1. In the Web UI, **create a session** and choose the **FreeHand** agent preset.
+2. Send an instruction that triggers a context edit, for example:
 
-   > 先运行 `echo $DSH_FREEHAND_CONTEXT` 并 `cat` 它；然后把该文件改写成只保留两行：任务和下一步；最后创建一个 `proof.txt`，内容写 `done`。
+   > Run `echo $DSH_FREEHAND_CONTEXT` and `cat` it; then rewrite that file down to two lines: the
+   > task and the next step; finally create `proof.txt` containing `done`.
 
-3. 观察三点：
-   - 工具卡片里只有 `bash`（没有 read/write/edit 等）；
-   - 工作区出现 `.freehand/<session-id>/context.md`；
-   - 模型改完文件后，下一次请求使用的是编辑后的文档（会话里会出现一条“被采纳的 context”用户消息，历史被它替换）。
+3. Watch three things:
+   - the tool card shows only `bash` (no read/write/edit);
+   - `.freehand/<session-id>/context.md` appears in the workspace;
+   - after the model rewrites the file, the next request uses the edited document (the session gains
+     an "adopted context" user message that replaces the history).
 
-### 3. 检查会话日志
+### 3. Inspecting a session log
 
 ```bash
-node scripts/inspect-session.mjs --cwd .        # 人类可读报告
-node scripts/inspect-session.mjs --cwd . --json # 机器可读
+node scripts/inspect-session.mjs --cwd .        # human-readable report
+node scripts/inspect-session.mjs --cwd . --json # machine-readable
 node scripts/inspect-session.mjs --cwd . --check
 ```
 
-`--check` 在预设不是 `freehand`、提示词不是 FreeHand、工具集不是仅 `bash` 时退出码为 1。
-`--session` 也可以直接指向 `examples/freehand-session/trajectory.jsonl`——仓库里带了一份两轮的示例轨迹，
-用来在没跑过真实会话时对照日志长相（见下方“示例轨迹”）。
-报告里 `replaces` 是 context 采纳次数，`context` 指向镜像文件；会话日志是逐事件追加的 zstd 多帧文件，脚本会逐帧解码。
+`--check` exits with code 1 when the preset is not `freehand`, the prompt is not FreeHand's, or the
+tool set is not bash-only. `--session` also accepts `examples/freehand-session/trajectory.jsonl` — the
+repository ships a two-turn example trajectory so you can compare log shapes without running a real
+session (see "Example trajectory" below). In the report, `replaces` counts context adoptions and
+`context` points at the mirrored file; session logs are zstd multi-frame files appended event by
+event, and the script decodes them frame by frame.
 
-> 也可以用 DSH 自带的 Session inspector 面板（已安装 `experimental-inspector`）查看原始事件。
+> You can also read raw events in DSH's own Session inspector panel (`experimental-inspector`).
 
-### 4. 示例轨迹
+### 4. Example trajectory
 
-`examples/freehand-session/` 是一份裁剪过的会话轨迹：`trajectory.jsonl`（日志本体，每行一个事件）
-与 `context.md`（采纳后镜像出来的文档）。它展示预设选择、只有 `bash` 的工具集、FreeHand 提示词、
-带 meter 的工具结果，以及一次 `surfaceOp.replace` 采纳——`sourceEventSeqs` 列出被遮住的 8 个节点，
-正文是模型改写后的两行文档。
+`examples/freehand-session/` holds a trimmed session trajectory: `trajectory.jsonl` (the log itself,
+one event per line) and `context.md` (the document mirrored after an adoption). It shows the preset
+selection, the bash-only tool set, the FreeHand prompt, tool results carrying the meter, and one
+`surfaceOp.replace` adoption — `sourceEventSeqs` lists the 8 shadowed nodes and the body is the
+two-line document the model wrote.
 
 ```bash
 node scripts/inspect-session.mjs --session examples/freehand-session/trajectory.jsonl --check
 ```
 
-逐事件的说明见 `examples/freehand-session/README.md`。
+The per-event walkthrough lives in `examples/freehand-session/README.md`.
 
-## 与 FreeHand 的差异
+## Differences from FreeHand
 
-- FreeHand 的 transcript 是 provider 原生 items 的 JSON；这里用可读的 Markdown 文档，
-  采纳编辑后整段上下文会变成**一条 user 消息**（DSH 的 surface 替换一次只能落一条消息，
-  与 compaction checkpoint 相同的机制）。
-- 空文件编辑会被忽略（无法把上下文清成 0 条消息）。
-- 没有成本（cost）数字；meter 里给 turn/step、context token 和已用时间。
-- 上游 FreeHand 只有英文 transcript；这里的文档标题与 meter 可按 `language` 本地化，
-  但默认仍是英文，以保持与上游一致的 section 结构。
+- Upstream transcripts are provider-native item JSON; here it is a readable Markdown document, and
+  after an adoption the whole context becomes **one user message** (a DSH surface replacement can
+  only land one message at a time — the same mechanism as a compaction checkpoint).
+- Empty edits are ignored (the context cannot be emptied to zero messages).
+- No cost figures; the meter reports turn/step, context tokens and elapsed time.
+- Upstream only has English transcripts; here the document headers and the meter follow `language`,
+  but the default stays English to keep the same section structure as upstream.
 
-## 文件
+## Files
 
-| 文件 | 作用 |
+| File | Purpose |
 |---|---|
-| `cordis.patch.yml` | 插入 `preset-freehand` 预设（persona + tool-bash + 本插件） |
-| `index.js` | context 镜像、采纳编辑、工具限制、`$DSH_FREEHAND_CONTEXT` |
-| `i18n.js` | 运行期词表、BCP 47 归一化、`createTranslator`（英文默认 + 回退） |
-| `locale/*.json` | Plugin Manager 展示文案：`en`、`zh`、`ja`、`es`、`fr`、`de`、`ru`、`pt` |
-| `icon.svg` | 插件图标 |
-| `test/` | 验证脚本（`npm test`） |
-| `examples/freehand-session/` | 示例轨迹（`trajectory.jsonl` + 采纳后的 `context.md` + 逐事件说明） |
-| `LICENSE`, `THIRD_PARTY_NOTICES.md` | MIT 许可与上游 FreeHand 归属声明 |
+| `cordis.patch.yml` | Inserts the `preset-freehand` preset (persona + tool-bash + this plugin) |
+| `index.js` | Context mirroring, edit adoption, tool restriction, `$DSH_FREEHAND_CONTEXT` |
+| `i18n.js` | Runtime word lists, BCP 47 normalization, `createTranslator` (English default + fallback) |
+| `locale/*.json` | Plugin Manager display text: `en`, `zh`, `ja`, `es`, `fr`, `de`, `ru`, `pt` |
+| `icon.svg` | Plugin icon |
+| `test/` | Verification scripts (`npm test`) |
+| `examples/freehand-session/` | Example trajectory (`trajectory.jsonl` + the adopted `context.md` + a per-event walkthrough) |
+| `README.md`, `README.zh.md` | This document (English default) and its Chinese version |
+| `LICENSE`, `THIRD_PARTY_NOTICES.md` | MIT license and upstream FreeHand attribution |
 
-## 配置（`freehand-context` 行）
+## Configuration (the `freehand-context` row)
 
 ```yaml
 - id: freehand-context
   name: '@local/dsh-freehand'
   config:
-    allowTools: [bash]        # 只保留这些继承工具；[] 表示不做限制
-    transcriptDir: .freehand  # 会话工作目录下的镜像目录
-    meter: true               # 在文档和每个 bash 结果末尾追加 meter 行
-    language: en              # 运行期文本语言；默认 en
+    allowTools: [bash]        # keep only these inherited tools; [] disables the restriction
+    transcriptDir: .freehand  # mirror directory inside the session working directory
+    meter: true               # append a meter line to the document and to every bash result
+    language: en              # runtime text language; en by default
 ```
 
-`maxContextBytes`（默认 2 MiB）和 `maxImages`（默认 8）也可配置。
+`maxContextBytes` (2 MiB by default) and `maxImages` (8 by default) are configurable too.
 
-## 限制
+## Limitations
 
-- 仅在启用该预设的会话中生效。
-- 编辑器写入必须发生在会话工作目录内（bash 沙箱的 workspace-write 范围）；
-  `.freehand/` 会自动写入一个 `*` 的 `.gitignore`，避免污染 git 状态。
-- 已有会话保留启动时的预设与插件版本；改了插件代码后需要重启 DSH，再新建会话验证。
-- 预设的 `agentPreset` 记录在会话 header 里，fork/resume 会沿用同一份预设。
+- Only sessions that enable the preset are affected.
+- Edits must happen inside the session working directory (the bash sandbox's workspace-write
+  scope); `.freehand/` gets its own `.gitignore` with `*` so it never pollutes git status.
+- Existing sessions keep the preset and plugin version they started with; after changing plugin code,
+  restart DSH and create a new session to verify.
+- The preset's `agentPreset` is recorded in the session header, so fork/resume keep the same preset.

@@ -159,6 +159,9 @@ function inspect(file) {
   const replacements = []
   let prompt = ''
   let assistantMessages = 0
+  // The header records the creation-time default; the Web UI selects the
+  // user's preset afterwards, and that committed selection is authoritative.
+  let preset = header.agentPreset ?? null
 
   for (const event of events) {
     if (event.type === 'request/header') {
@@ -167,6 +170,8 @@ function inspect(file) {
       calls.set(event.data.name, (calls.get(event.data.name) ?? 0) + 1)
     } else if (event.type === 'assistant/message') {
       assistantMessages += 1
+    } else if (event.type === 'agent-preset/selected') {
+      preset = event.data?.agentPreset ?? preset
     } else if (event.type === 'system/message' && prompt.length === 0) {
       prompt = textOf(event.data?.message)
     } else if (event.type === 'user/message' && event.surfaceOp?.op === 'replace') {
@@ -183,7 +188,7 @@ function inspect(file) {
     file,
     id: header.id,
     cwd: header.cwd,
-    preset: header.agentPreset ?? null,
+    preset,
     events: events.length,
     prompt: prompt.slice(0, 160),
     tools: [...toolNames].sort(),

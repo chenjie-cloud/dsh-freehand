@@ -55,7 +55,10 @@ const fakeCtx = {
     },
   },
   workingDirectory: { get: () => workspace },
-  agents: { currentInitiator: () => currentAgent },
+  agents: {
+    currentInitiator: () => currentAgent,
+    get: id => [agent, switchAgent].find(candidate => candidate.id === id),
+  },
   systemPrompt: {
     variable(name, provider) {
       variables.set(name, provider)
@@ -97,12 +100,41 @@ session.append('user/message', message('user', [{ type: 'text', text: 'Add word_
 
 const agent = { id: 'wiring-session', session, ctx: agentScope }
 
+// A second Agent created under the default preset and switched to FreeHand
+// afterwards, which is how the Web UI creates sessions.
+const switchWorkspace = await mkdtemp(join(tmpdir(), 'freehand-switch-'))
+const switchRestrictions = []
+const switchDisposers = []
+const switchScope = {
+  tools: {
+    restrict(filter) {
+      switchRestrictions.push(filter)
+      const dispose = () => switchDisposers.push(filter)
+      return dispose
+    },
+  },
+}
+const switchSession = Session.create('switch-session', [], undefined)
+switchSession.append('system/message', {
+  turn: 1,
+  step: 1,
+  message: message('system', [{ type: 'text', text: 'standard prompt' }], { source: { kind: 'system-prompt' } }),
+}, { surfaceOp: 'append' })
+const switchAgent = { id: 'switch-session', session: switchSession, ctx: switchScope }
+
 apply(fakeCtx, { allowTools: ['bash'], meter: true })
 currentAgent = agent
 
 // ── tool restriction ────────────────────────────────────────────────────────
 handlers.get('agent/created')({ agent })
 assert.deepEqual(restrictions, [{ allow: ['bash'] }])
+
+// ── UI flow: preset selected after Session creation ────────────────────────
+handlers.get('agent-preset/selected')('switch-session', 'freehand')
+assert.deepEqual(switchRestrictions, [{ allow: ['bash'] }], 'selection restricts tools before the first turn')
+currentAgent = switchAgent
+assert.equal(variables.get('freehand_context')().includes('switch-session'), true, 'first prompt resolves the real path')
+currentAgent = agent
 
 // ── managed environment variable ────────────────────────────────────────────
 assert.equal(contributors.length, 1)
@@ -180,6 +212,13 @@ assert.equal(skipped.content, undefined)
 const final = await readFile(contextPath, 'utf8')
 assert.equal(final.startsWith(`${edited}\n`), true)
 assert.match(final, /\[freehand meter\] turn 2/u)
+
+// ── switching away lifts the restriction again ──────────────────────────────
+handlers.get('agent-preset/selected')('switch-session', 'standard')
+assert.deepEqual(switchDisposers, [{ allow: ['bash'] }])
+currentAgent = switchAgent
+assert.equal(variables.get('freehand_context')(), '$DSH_FREEHAND_CONTEXT', 'a switched-away Agent stops resolving a path')
+currentAgent = agent
 
 // ── teardown releases the effect-scoped registrations ───────────────────────
 for (const dispose of effects) if (typeof dispose === 'function') dispose()

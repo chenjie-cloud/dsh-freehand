@@ -322,8 +322,8 @@ export function apply(ctx, config) {
   const tracked = new WeakSet()
   /** States to clean up when the plugin unloads. */
   const live = new Set()
-  /** Disposers for per-agent tool restrictions. */
-  const restrictions = new Set()
+  /** Agent -> disposers of the tool restrictions applied for this composition. */
+  const restrictions = new Map()
   let disposed = false
 
   /** Best-effort working directory for one session. */
@@ -413,19 +413,51 @@ export function apply(ctx, config) {
    * which still leaves the preset's own scoped tool visible.
    */
   function restrictTools(agent) {
-    if (settings.allowTools.length === 0) return
+    if (settings.allowTools.length === 0 || restrictions.has(agent)) return
     const scope = agent.ctx
+    const applied = []
     try {
-      restrictions.add(scope.tools.restrict({ allow: settings.allowTools }))
-      return
+      applied.push(scope.tools.restrict({ allow: settings.allowTools }))
     } catch (error) {
       warn(`tool restriction to ${settings.allowTools.join(', ')} failed: ${error instanceof Error ? error.message : String(error)}`)
+      try {
+        const globals = ctx.tools.definitions().map(definition => definition.name)
+        if (globals.length > 0) applied.push(scope.tools.restrict({ deny: globals }))
+      } catch (fallbackError) {
+        warn(`fallback tool restriction failed: ${fallbackError instanceof Error ? fallbackError.message : String(fallbackError)}`)
+      }
     }
-    try {
-      const globals = ctx.tools.definitions().map(definition => definition.name)
-      if (globals.length > 0) restrictions.add(scope.tools.restrict({ deny: globals }))
-    } catch (error) {
-      warn(`fallback tool restriction failed: ${error instanceof Error ? error.message : String(error)}`)
+    if (applied.length > 0) restrictions.set(agent, applied)
+  }
+
+  /**
+   * Join one agent to the FreeHand composition.
+   *
+   * The Web UI creates a Session with the default preset and then selects the
+   * user's preset, so `agent/created` happens under another composition and is
+   * never delivered here. `agent-preset/selected` is emitted after the
+   * recomposition and before the first turn, which is the reliable moment to
+   * restrict tools and make the context path resolvable in the first prompt.
+   */
+  function activateAgent(agent) {
+    if (tracked.has(agent)) return
+    tracked.add(agent)
+    stateFor(agent)
+    restrictTools(agent)
+  }
+
+  /** Leave this composition (the user switched presets before the first turn). */
+  function deactivateAgent(agent) {
+    tracked.delete(agent)
+    const applied = restrictions.get(agent)
+    if (applied === undefined) return
+    restrictions.delete(agent)
+    for (const dispose of applied) {
+      try {
+        dispose()
+      } catch {
+        // A disposed agent scope already released its restriction.
+      }
     }
   }
 
@@ -607,12 +639,20 @@ export function apply(ctx, config) {
 
   // Per-agent state, tool restriction, and the two sync moments.
   ctx.on('agent/created', ({ agent }) => {
-    tracked.add(agent)
-    stateFor(agent)
-    restrictTools(agent)
+    activateAgent(agent)
+  })
+
+  // A preset selected after Session creation recomposes the live Agent; this
+  // unfiltered event is the only signal that arrives before its first prompt.
+  ctx.on('agent-preset/selected', (sessionId, agentPreset) => {
+    const agent = ctx.agents.get(sessionId)
+    if (agent === undefined) return
+    if (agentPreset === 'freehand') activateAgent(agent)
+    else if (tracked.has(agent)) deactivateAgent(agent)
   })
 
   ctx.on('agent/disposed', ({ agent }) => {
+    deactivateAgent(agent)
     const state = states.get(agent)
     if (state === undefined) return
     if (state.timer !== undefined) clearTimeout(state.timer)
@@ -620,7 +660,9 @@ export function apply(ctx, config) {
   })
 
   ctx.on('agent/pre-step', async ({ agent, turn, step }, next) => {
-    tracked.add(agent)
+    // Belt and braces for a composition joined without a creation or selection
+    // event; the first prompt of such an Agent still falls back to the variable.
+    activateAgent(agent)
     const state = stateFor(agent)
     await syncBeforeStep(state, turn, step)
     return next()
@@ -638,11 +680,13 @@ export function apply(ctx, config) {
 
   ctx.effect(() => () => {
     disposed = true
-    for (const dispose of restrictions) {
-      try {
-        dispose()
-      } catch {
-        // A disposed agent scope already released its restriction.
+    for (const applied of restrictions.values()) {
+      for (const dispose of applied) {
+        try {
+          dispose()
+        } catch {
+          // A disposed agent scope already released its restriction.
+        }
       }
     }
     restrictions.clear()

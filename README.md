@@ -28,6 +28,9 @@ headless/ACP 之类的 profile 没有预设选择，不会被这个 bundle 改�
   context 文件末尾也会写一份（标签随 `language` 本地化，`[freehand meter]` 前缀不变）。
   提示词里不会塞动态用量：那会让每个请求的 system 前缀都变，破坏 prefix cache；
   放在工具结果尾巴上，模型在决定下一步之前就能看到最新用量。
+- **第一轮就生效**：Web UI 会先按默认预设创建会话、再切到所选预设，`agent/created`
+  发生在前。插件在 `agent-preset/selected`（重新组合完成、第一轮之前）完成工具限制
+  和路径状态初始化，所以**第一轮** prompt 里就是真实路径，工具也只有 bash。
 - **图片**：在 context 文件里写一行 `@@image <path>`，下一次请求会把该图片作为 image block 附上。
 
 ## 多语言（i18n）
